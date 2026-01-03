@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Location Tracking</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            height: 100vh;
+            display: flex;
+            background-color: #303030;
+        }
+
+        #sidebar {
+            width: 350px;
+            background: #2c3e50;
+            color: rgb(245, 236, 236);
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        #map {
+            flex: 1;
+            height: 100vh;
+        }
+
+        h2 {
+            margin-bottom: 20px;
+            color: #3498db;
+        }
+
+        .control-group {
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #34495e;
+            border-radius: 8px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+
+        input,
+        select,
+        button {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 10px;
+            border: none;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+
+        button {
+            background: #3498db;
+            color: white;
+            cursor: pointer;
+            font-weight: 600;
+            transition: background 0.3s;
+        }
+
+        button:hover {
+            background: #2980b9;
+        }
+
+        button:disabled {
+            background: #a0a6a6;
+            opacity: 0.8;
+            cursor: not-allowed;
+        }
+
+        .disconnect-btn {
+            background: #e74c3c;
+        }
+
+        .disconnect-btn:hover {
+            background: #c0392b;
+        }
+
+        #status {
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+            font-weight: 600;
+        }
+
+        .status-connected {
+            background: #27ae60;
+        }
+
+        .status-disconnected {
+            background: #e74c3c;
+        }
+
+        #logs {
+            background: #1a1a1a;
+            padding: 10px;
+            border-radius: 4px;
+            max-height: 300px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+        }
+
+        .log-entry {
+            padding: 4px;
+            border-bottom: 1px solid #333;
+        }
+
+        .log-info {
+            color: #3498db;
+        }
+
+        .log-success {
+            color: #27ae60;
+        }
+
+        .log-error {
+            color: #e74c3c;
+        }
+
+        .log-warning {
+            color: #f39c12;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="sidebar">
+        <h2> Real-Time Tracking</h2>
+
+        <div id="status" class="status-disconnected">
+            Disconnected
+        </div>
+
+        <div class="control-group">
+            <div style="display: flex; gap: 10px;">
+                <button id="connectBtn">Connect</button>
+                <button id="disconnectBtn" class="disconnect-btn" disabled>Disconnect</button>
+            </div>
+        </div>
+        
+        <div class="control-group" id="userControls">
+            <label>Simulation Mode:</label>
+            <input type="text" id="startInput" placeholder="Enter Start location" />
+            <input type="text" id="destInput" placeholder="Enter Destination" />
+            <div style="display: flex; gap: 6px;">
+                <button id="startBtn" class="start-simulate-btn">Start</button>
+                <button id="stopBtn" class="stop-simulate-btn" disabled>Stop </button>
+            </div>
+            <div id="tripStatus"></div>
+        </div>
+
+        <h3>📋 Activity Logs</h3>
+        <!--<div id="logs">Logs</div> -->
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBSJ9lQB2FGnyQuzVpFGW7AIhEHohxYbOc&libraries=places&callback=initMap" async defer></script>
+
+    
+    <script src="./user.js"></script>
+    <script>
+        let startCoordinates = null;
+        let destCoordinates = null;
+        let mapi = "hello";
+
+        document.getElementById('connectBtn').addEventListener('click', () => {
+            connectUser();
+            document.getElementById('disconnectBtn').disabled = false;
+        })
+        
+        document.getElementById('disconnectBtn').addEventListener('click', () => {
+            disconnectUser();
+            document.getElementById('disconnectBtn').disabled = true;
+        })
+       
+        document.getElementById('startBtn').addEventListener('click', () => {
+            if(!startCoordinates || !destCoordinates){
+                alert("Please enter both start and destination locations.");
+                return;
+            }
+            console.log("Starting simulation from", startCoordinates, "to", destCoordinates);
+            startSimulation(startCoordinates, destCoordinates);
+        })
+        
+        document.getElementById('stopBtn').addEventListener('click', () => {
+            console.log("Stopping simulation");
+            stopSimulation();
+            document.getElementById('startInput').disabled = false;
+            document.getElementById('startInput').disabled = true;
+        })
+
+        function initMap() {
+            console.log("Map initialized");
+            map = new google.maps.Map(document.getElementById("map"), {
+                center: { lat: 20.5937, lng: 78.9629 }, 
+                zoom: 5,
+            })
+
+            directionsService = new google.maps.DirectionsService();
+            directionsRenderer = new google.maps.DirectionsRenderer({
+                map: map,
+                suppressMarkers: true
+            });
+
+            initAutoComplete(); // call autocomplete as soon as map api loads
+        }
+
+        function initAutoComplete(){
+            const startInput = document.getElementById('startInput');
+            const destInput = document.getElementById('destInput');
+
+            const startAutoComplete = new google.maps.places.Autocomplete(startInput);
+            const destAutoComplete = new google.maps.places.Autocomplete(destInput);
+
+            startAutoComplete.addListener('place_changed', () => {
+                const place = startAutoComplete.getPlace();
+                if(!place.geometry){
+                    return;
+                }
+                startCoordinates = {lat: place.geometry.location.lat(), lng: place.geometry.location.lng()};
+                placeMarker("source", startCoordinates);
+                drawRoute(startCoordinates, destCoordinates);
+            })
+
+            destAutoComplete.addListener('place_changed', () => {
+                const place = destAutoComplete.getPlace();
+                if(!place.geometry){
+                    return;
+                }
+                destCoordinates = {lat: place.geometry.location.lat(), lng: place.geometry.location.lng()};
+                placeMarker("destination", destCoordinates);
+                drawRoute(startCoordinates, destCoordinates);
+            })
+            console.log("coordinates are: ", startCoordinates, destCoordinates)
+        }
+    </script>
+</body>
+</html>
