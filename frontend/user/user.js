@@ -4,7 +4,9 @@ let sourceMarker = null;
 let destMarker = null;
 let directionsRenderer = null; // draw the route
 let directionsService = null; // calculate the route
- 
+let driverMarker = null;
+let prevPos = null;
+let animationFrameId = null;
 
 function connectUser() {
     ws = new WebSocket("ws://localhost:3000")
@@ -31,6 +33,7 @@ function connectUser() {
         }
         if(message.type === 'location_update'){
             console.log(`received location updates: ${message}`);
+            placeDriver(message.currentPosition);
         }
     }
 
@@ -68,7 +71,7 @@ function placeMarker(type, coordinates){
     if(type === "source"){
         if(sourceMarker){
             sourceMarker.setMap(null);
-            sourceMarker = new google.maps.Map({
+            sourceMarker = new google.maps.Marker({
                 ...options,
                 icon: {
                     url: 'http://maps.google.com/mapfiles/ms/icons/green-dot.png'
@@ -82,7 +85,7 @@ function placeMarker(type, coordinates){
     else{
         if(destMarker){
             destMarker.setMap(null);
-            destMarker = new google.maps.Map({
+            destMarker = new google.maps.Marker({
                 ...options,
                 icon:{
                     url: 'http://maps.google.com/mapfiles/ms/icons/red-dot.png'
@@ -113,4 +116,45 @@ function drawRoute(source, destination){
             console.log("Failed to draw route:", status);
         }
     })
+}
+
+function placeDriver(newPosition){
+    if(!driverMarker){
+        driverMarker = new google.maps.Marker({
+            position: newPosition, 
+            map: map, 
+            title: 'driver', 
+            icon: {
+                path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+                scale: 5, 
+                strokeColor: '#4285F4'
+            }
+        })
+        prevPos = newPosition;
+        return;
+    }
+    animateDriver(prevPos, newPosition);
+    prevPos = newPosition
+}
+
+function animateDriver(prevPos, newPosition){
+    if(animationFrameId){
+        cancelAnimationFrame(animationFrameId);
+    }
+    const duration = 1000;
+    const startTime = performance.now();
+
+    function animate(time){
+        const elapsed = time - startTime;
+        const progress = Math.min(elapsed / duration, 1);
+
+        const lat = prevPos.lat + (newPosition.lat - prevPos.lat) * progress;
+        const lng = prevPos.lng + (newPosition.lng - prevPos.lng) * progress;
+
+        driverMarker.setPosition({lat, lng});
+        if(progress < 1){
+            animationFrameId = requestAnimationFrame(animate);
+        }
+    }
+    animationFrameId = requestAnimationFrame(animate);
 }
