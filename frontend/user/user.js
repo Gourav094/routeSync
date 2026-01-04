@@ -8,6 +8,9 @@ let driverMarker = null;
 let prevPos = null;
 let animationFrameId = null;
 
+let routeIndex = 0;
+let routePoints = [];
+
 function connectUser() {
     ws = new WebSocket("ws://localhost:3000")
 
@@ -33,7 +36,17 @@ function connectUser() {
         }
         if(message.type === 'location_update'){
             console.log(`received location updates: ${message}`);
-            placeDriver(message.currentPosition);
+            moveDriverAlongRoute();
+        }
+        if(message.type === 'trip_completed'){
+            if(routePoints.length && driverMarker){
+                const lastPoint = routes[routes.length - 1];
+                driverMarker.setPosition({
+                    lat: lastPoint.lat(),
+                    lng: driverMarker.lng()
+                })
+            }
+            console.log("trip completed: ", message.tripId);
         }
     }
 
@@ -71,30 +84,30 @@ function placeMarker(type, coordinates){
     if(type === "source"){
         if(sourceMarker){
             sourceMarker.setMap(null);
-            sourceMarker = new google.maps.Marker({
-                ...options,
-                icon: {
-                    url: 'http://maps.google.com/mapfiles/ms/icons/green-dot.png'
-                },
-                title: 'Pickup',
-                label: 'A'
-            });
-            map.panTo(coordinates);
         }
+        sourceMarker = new google.maps.Marker({
+            ...options,
+            icon: {
+                url: 'http://maps.google.com/mapfiles/ms/icons/green-dot.png'
+            },
+            title: 'Pickup',
+            label: 'A'
+        });
+        map.panTo(coordinates);
     }
     else{
         if(destMarker){
             destMarker.setMap(null);
-            destMarker = new google.maps.Marker({
-                ...options,
-                icon:{
-                    url: 'http://maps.google.com/mapfiles/ms/icons/red-dot.png'
-                },
-                title: 'Drop location',
-                label: 'B'
-            });
-            map.panTo(coordinates);
         }
+        destMarker = new google.maps.Marker({
+            ...options,
+            icon:{
+                url: 'http://maps.google.com/mapfiles/ms/icons/red-dot.png'
+            },
+            title: 'Drop location',
+            label: 'B'
+        });
+        map.panTo(coordinates);
     }
     
 }
@@ -112,16 +125,39 @@ function drawRoute(source, destination){
     directionsService.route(request, (result, status) => {
         if(status === google.maps.DirectionsStatus.OK){
             directionsRenderer.setDirections(result);
-        }else{
-            console.log("Failed to draw route:", status);
+
+            routeIndex = 0;
+            routePoints = result.routes[0].overview_path;
         }
     })
 }
 
-function placeDriver(newPosition){
+// function placeDriver(newPosition){
+//     if(!driverMarker){
+//         driverMarker = new google.maps.Marker({
+//             position: newPosition, 
+//             map: map, 
+//             title: 'driver', 
+//             icon: {
+//                 path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+//                 scale: 5, 
+//                 strokeColor: '#4285F4'
+//             }
+//         })
+//         prevPos = newPosition;
+//         return;
+//     }
+//     animateDriver(prevPos, newPosition);
+//     prevPos = newPosition
+// }
+
+function moveDriverAlongRoute(){
+    if(!routePoints?.length){
+        return;
+    }
     if(!driverMarker){
         driverMarker = new google.maps.Marker({
-            position: newPosition, 
+            position: routePoints[0], 
             map: map, 
             title: 'driver', 
             icon: {
@@ -130,26 +166,30 @@ function placeDriver(newPosition){
                 strokeColor: '#4285F4'
             }
         })
-        prevPos = newPosition;
         return;
     }
-    animateDriver(prevPos, newPosition);
-    prevPos = newPosition
+    const from = routePoints[routeIndex];
+    const to = routePoints[routeIndex + 1];
+
+    if (!to) return;
+
+    animateDriver(from, to);
+    routeIndex++;
 }
 
 function animateDriver(prevPos, newPosition){
     if(animationFrameId){
         cancelAnimationFrame(animationFrameId);
     }
-    const duration = 1000;
-    const startTime = performance.now();
+    const duration = 800;
+    const start = performance.now();
 
     function animate(time){
-        const elapsed = time - startTime;
+        const elapsed = time - start;
         const progress = Math.min(elapsed / duration, 1);
 
-        const lat = prevPos.lat + (newPosition.lat - prevPos.lat) * progress;
-        const lng = prevPos.lng + (newPosition.lng - prevPos.lng) * progress;
+        const lat = prevPos.lat() + (newPosition.lat() - prevPos.lat()) * progress;
+        const lng = prevPos.lng() + (newPosition.lng() - prevPos.lng()) * progress;
 
         driverMarker.setPosition({lat, lng});
         if(progress < 1){

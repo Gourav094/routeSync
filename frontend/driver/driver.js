@@ -80,6 +80,10 @@ function generateCoordinates(source, destination, tripId){
         }
         if (progress >= 1) {
             clearInterval(driverInterval);
+            driverWs.send(JSON.stringify({
+                type: "trip_completed",
+                tripId
+            }));
             console.log("Driver reached destination");
         }
         console.log(`Location update sent to server: `, lat, lng , tripId);

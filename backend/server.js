@@ -107,7 +107,21 @@ function handleMessage(ws, message){
                 driverId: ws.id
             }))
         }
-        console.log(`location_update emitted from server to user. Location - ${currentPosition}`)
+        console.log(`location_update emitted from server to user3`)
+    }
+    if(message.type === EVENT_TYPE.TRIP_COMPLETED && ws.role === 'driver'){
+        const tripId = message.tripId;
+        const {userId} = trips.get(tripId);
+        const userWs = users.get(userId);
+        
+        if(userWs && userWs.readyState === WebSocket.OPEN){
+            userWs.send(JSON.stringify({
+                type: EVENT_TYPE.TRIP_COMPLETED,
+                timestamp: message.timestamp,
+                tripId: tripId
+            }))
+        }
+        console.log("trip completed");
     }
 }
 
