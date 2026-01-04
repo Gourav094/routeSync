@@ -1,7 +1,10 @@
 let driverWs = null;
-let totalDuration = 20000;
-let tripStartTime = 0;
+// let totalDuration = 20000;
+// let tripStartTime = 0;
 let driverInterval = null;
+
+let routePoints = [];
+let routeIndex = 0;
 
 function connectDriver() {
     driverWs = new WebSocket("ws://localhost:3000")
@@ -31,17 +34,8 @@ function connectDriver() {
         }
 
         if(message.type === 'start_trip'){
-            const source = message.source;
-            const destination = message.destination;
-            const tripId = message.tripId;
             console.log(`Trip started! Trip Details: ${message}`);
-
-            // if old interval running, stop that before starting new trip
-            if(driverInterval){
-                clearInterval(driverInterval);
-            }
-            tripStartTime = Date.now();
-            generateCoordinates(source, destination, tripId);
+            fetchRoutes(message.source, message.destination, message.tripId)
         }
     }
 
@@ -61,31 +55,44 @@ function disconnectDriver(){
 }
 
 
-function generateCoordinates(source, destination, tripId){
-    driverInterval = setInterval(() => {
-        const elapsedTime = Date.now() - tripStartTime;
-        let progress = elapsedTime / totalDuration;
-        progress = Math.min(progress, 1);
+function fetchRoutes(source, destination, tripId){
+    const directionsService = new google.maps.DirectionsService();
 
-        const lat = source.lat + (destination.lat - source.lat) * progress;
-        const lng = source.lng + (destination.lng - source.lng) * progress;
-    
-        if(driverWs && driverWs.readyState === WebSocket.OPEN){
-            driverWs.send(JSON.stringify({
-                type: 'location_update',
-                currentPosition: {lat, lng},
-                timestamp: Date.now(), 
-                tripId: tripId
-            }))
+    const request = {
+        origin: source, 
+        destination: destination,
+        travelMode: google.maps.TravelMode.DRIVING
+    }
+
+    directionsService.route(request, (result, status) => {
+        if(status === "OK"){
+            routePoints = result.routes[0].overview_path;
+            routeIndex = 0;
+            sendGPSCoordinates(tripId);
         }
-        if (progress >= 1) {
+    })
+}
+
+function sendGPSCoordinates(tripId){
+
+    driverInterval = setInterval(() => {
+        if(routeIndex > routePoints.length){
             clearInterval(driverInterval);
             driverWs.send(JSON.stringify({
-                type: "trip_completed",
-                tripId
-            }));
-            console.log("Driver reached destination");
+                type: 'trip_completed', 
+                tripId: tripId
+            }))
+            console.log("Trip completed: ", tripId)
         }
-        console.log(`Location update sent to server: `, lat, lng , tripId);
-    }, 1400) 
+
+        const point = routePoints[routeIndex];
+
+        driverWs.send(JSON.stringify({
+            type: 'location_update',
+            currentPosition: {lat: point.lat() , lng: point.lng()},
+            timestamp: Date.now(),
+            tripId: tripId
+        }))
+        routeIndex += Math.random() < 0.3 ? 2 : 1;
+    }, 1200);
 }
