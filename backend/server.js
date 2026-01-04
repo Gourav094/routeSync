@@ -41,6 +41,7 @@ function handleMessage(ws, message){
         console.log(`${role} registered: ${id}`)
     }
     if(message.type === EVENT_TYPE.CREATE_TRIP && ws.role === 'user'){
+        const routePoints = message.routePoints;
 
         let selectedDriverId = null;
         let selectedDriver = null
@@ -68,7 +69,7 @@ function handleMessage(ws, message){
         ws.tripId = tripId;
         ws.driverId = selectedDriverId;
 
-        drivers.set(selectedDriverId, {socket: selectedDriver, status: "busy"})
+        drivers.set(selectedDriverId, {socket: selectedDriver.socket, status: "busy"})
         trips.set(tripId, { userId: ws.id , driverId: selectedDriverId})
 
         // emit event to selected driver
@@ -76,7 +77,8 @@ function handleMessage(ws, message){
             type: EVENT_TYPE.START_TRIP,
             tripId: tripId, 
             source: source, 
-            destination: destination
+            destination: destination,
+            routePoints: routePoints
         }))
         // sending confimation to user
         ws.send(JSON.stringify({
@@ -111,16 +113,24 @@ function handleMessage(ws, message){
     }
     if(message.type === EVENT_TYPE.TRIP_COMPLETED && ws.role === 'driver'){
         const tripId = message.tripId;
-        const {userId} = trips.get(tripId);
-        const userWs = users.get(userId);
+        const trip = trips.get(tripId);
+
+        if(!trip){
+            return;
+        }
+        const userWs = users.get(trip.userId);
         
         if(userWs && userWs.readyState === WebSocket.OPEN){
             userWs.send(JSON.stringify({
                 type: EVENT_TYPE.TRIP_COMPLETED,
-                timestamp: message.timestamp,
                 tripId: tripId
             }))
         }
+        drivers.set(trip.driverId, {
+            socket: ws,
+            status: "free"
+        });
+        trips.delete(tripId);
         console.log("trip completed");
     }
 }
@@ -130,6 +140,22 @@ function handleDisconnect(ws){
     const id = ws.id;
     console.log(`${role} disconnected: ${id}`);
     if(role === 'driver'){
+        for (const [tripId, trip] of trips.entries()) {
+            if (trip.driverId === id) {
+                const userWs = users.get(trip.userId);
+
+                if (userWs && userWs.readyState === WebSocket.OPEN) {
+                    userWs.send(JSON.stringify({
+                        type: EVENT_TYPE.TRIP_FAILED,
+                        tripId,
+                        reason: 'Driver disconnected'
+                    }));
+                }
+
+                trips.delete(tripId);
+                break;
+            }
+        }
         drivers.delete(id);
     }
     else users.delete(id);

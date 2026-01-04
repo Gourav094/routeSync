@@ -6,7 +6,8 @@ const EVENT_TYPE = {
     TRIP_COMPLETED: 'trip_completed',
     TRIP_ASSIGNED: 'trip_assigned',
     TRIP_FAILED: 'trip_failed',
-    LOCATION_UPDATE: 'location_update'
+    LOCATION_UPDATE: 'location_update',
+    DRIVER_UNAVAIlABLE: 'driver_unavailable'
 }
 module.exports = {EVENT_TYPE} ;
 /*

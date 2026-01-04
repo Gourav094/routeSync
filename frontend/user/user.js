@@ -9,6 +9,7 @@ let directionsService = null; // calculate the route
 
 let prevPos = null;
 let animationFrameId = null;
+let routePoints = [];
 
 function connectUser() {
     ws = new WebSocket("ws://localhost:3000")
@@ -34,12 +35,17 @@ function connectUser() {
             console.log(`Trip assigned to ${message.driverId} with ${message.tripId}`)
         }
         if(message.type === 'location_update'){
-            console.log(`received location updates: ${message}`);
+            console.log("received location update:", message.currentPosition);
             const { lat, lng } = message.currentPosition;
             placeDriver({ lat, lng });  
         }
         if(message.type === 'trip_completed'){
             console.log("trip completed: ", message.tripId);
+            resetTrip()
+        }
+        if(message.type === 'trip_failed'){
+            console.log(`Trip ${message.tripId} failed:`, message.reason || "Driver disconnected");
+            resetTrip();
         }
     }
 
@@ -59,12 +65,20 @@ function disconnectUser(){
 }
 
 function startSimulation(source, destination){
+    if (!routePoints.length) {
+        console.log("Route not ready yet");
+        return;
+    }
     if(ws && ws.readyState === WebSocket.OPEN){
         ws.send(JSON.stringify({
             type: 'create_trip',
             source: source,
-            destination: destination
+            destination: destination,
+            routePoints
         }))
+    }
+    else{
+        console.log("WebSocket is not connected. Please connect first.");
     }
 }
 
@@ -118,6 +132,11 @@ function drawRoute(source, destination){
     directionsService.route(request, (result, status) => {
         if(status === google.maps.DirectionsStatus.OK){
             directionsRenderer.setDirections(result);
+
+            routePoints = result.routes[0].overview_path.map(p => ({
+                lat: p.lat(),
+                lng: p.lng()
+            }))
         }
     })
 }
@@ -152,8 +171,8 @@ function animateDriver(prevPos, newPosition){
         const elapsed = time - start;
         const progress = Math.min(elapsed / duration, 1);
 
-        const lat = prevPos.lat() + (newPosition.lat() - prevPos.lat()) * progress;
-        const lng = prevPos.lng() + (newPosition.lng() - prevPos.lng()) * progress;
+        const lat = prevPos.lat + (newPosition.lat - prevPos.lat) * progress;
+        const lng = prevPos.lng + (newPosition.lng - prevPos.lng) * progress;
 
         driverMarker.setPosition({lat, lng});
         if(progress < 1){
@@ -161,4 +180,16 @@ function animateDriver(prevPos, newPosition){
         }
     }
     animationFrameId = requestAnimationFrame(animate);
+}
+
+function resetTrip(){
+    if (animationFrameId) {
+        cancelAnimationFrame(animationFrameId);
+        animationFrameId = null;
+    }
+    if (driverMarker) {
+        driverMarker.setMap(null);
+        driverMarker = null;
+    }
+    prevPos = null;
 }
